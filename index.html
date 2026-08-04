@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0d0d0f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MarIA Feels">
+  <link rel="manifest" href="manifest.json">
+  <title>MarIA Feels — Detector de Emociones</title>
+
+  <style>
+    /* ─── Reset ─── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ─── Design tokens ─── */
+    :root {
+      --bg:        #0d0d0f;
+      --surface:   #16161a;
+      --border:    #2a2a32;
+      --text:      #e8e8f0;
+      --muted:     #6b6b80;
+      --accent:    #7c6af7;
+      --accent2:   #4ecdc4;
+
+      /* Emotion colors */
+      --happy:     #f9c74f;
+      --sad:       #4895ef;
+      --angry:     #f72585;
+      --fearful:   #9b5de5;
+      --disgusted: #4cc9f0;
+      --surprised: #f77f00;
+      --neutral:   #90a0b7;
+
+      --radius-sm: 8px;
+      --radius-md: 16px;
+      --radius-lg: 24px;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      overflow: hidden;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* ─── Layout ─── */
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      position: relative;
+    }
+
+    /* ─── Header ─── */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px 10px;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .logo-icon {
+      width: 32px; height: 32px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+    }
+    .logo-text {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+    .logo-text span { color: var(--accent); }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      transition: all 0.3s;
+    }
+    .status-pill.active { border-color: var(--accent2); color: var(--accent2); }
+    .status-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.3s;
+    }
+    .status-pill.active .status-dot {
+      background: var(--accent2);
+      box-shadow: 0 0 6px var(--accent2);
+      animation: pulse-dot 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* ─── Camera area ─── */
+    .camera-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      margin: 0 16px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: #0a0a0c;
+      min-height: 0;
+    }
+
+    #video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transform: scaleX(-1); /* mirror */
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      transform: scaleX(-1);
+    }
+
+    /* ─── Scan lines (aesthetic) ─── */
+    .scanlines {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 3px,
+        rgba(0,0,0,0.04) 3px,
+        rgba(0,0,0,0.04) 4px
+      );
+      border-radius: var(--radius-lg);
+      z-index: 2;
+    }
+
+    /* ─── Corners decoration ─── */
+    .corner { position: absolute; width: 22px; height: 22px; z-index: 3; pointer-events: none; }
+    .corner::before, .corner::after {
+      content: '';
+      position: absolute;
+      background: var(--accent);
+      border-radius: 2px;
+    }
+    .corner::before { width: 2px; height: 100%; }
+    .corner::after  { height: 2px; width: 100%; }
+    .corner.tl { top: 12px; left: 12px; }
+    .corner.tr { top: 12px; right: 12px; transform: scaleX(-1); }
+    .corner.bl { bottom: 12px; left: 12px; transform: scaleY(-1); }
+    .corner.br { bottom: 12px; right: 12px; transform: scale(-1); }
+
+    /* ─── Loading overlay ─── */
+    .loading-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      background: rgba(13,13,15,0.9);
+      border-radius: var(--radius-lg);
+      z-index: 10;
+      transition: opacity 0.5s;
+    }
+    .loading-overlay.hidden { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 40px; height: 40px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text { font-size: 14px; color: var(--muted); text-align: center; line-height: 1.5; }
+    .loading-text strong { color: var(--text); display: block; margin-bottom: 4px; font-size: 16px; }
+
+    /* ─── Dominant emotion badge ─── */
+    .emotion-badge {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 5;
+      background: rgba(13,13,15,0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 10px 22px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 200px;
+      justify-content: center;
+      transition: all 0.3s ease;
+    }
+    .emotion-badge.hidden { opacity: 0; }
+    .emotion-emoji { font-size: 28px; line-height: 1; }
+    .emotion-label {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+    .emotion-pct {
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    /* ─── Bottom panel ─── */
+    .bottom-panel {
+      flex-shrink: 0;
+      padding: 14px 20px 20px;
+    }
+
+    .section-label {
+      font-size: 11px;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+      font-weight: 600;
+    }
+
+    /* ─── Emotion bars ─── */
+    .emotion-bars {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 16px;
+    }
+    .bar-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .bar-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .bar-name {
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .bar-pct {
+      font-size: 11px;
+      color: var(--muted);
+      font-feature-settings: "tnum";
+    }
+    .bar-track {
+      height: 5px;
+      background: var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      width: 0%;
+      transition: width 0.25s ease;
+    }
+
+    /* ─── No-face message ─── */
+    .no-face-msg {
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      padding: 6px 0 0;
+      display: none;
+    }
+
+    /* ─── Cam toggle button ─── */
+    .cam-toggle-wrap {
+      display: flex;
+      justify-content: center;
+      margin-top: 14px;
+    }
+    .cam-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 22px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.2s;
+    }
+    .cam-btn:active { transform: scale(0.96); }
+    .cam-btn:hover  { border-color: var(--accent); color: var(--accent); }
+
+    /* ─── face-api canvas adjustments ─── */
+    canvas { position: absolute; top: 0; left: 0; }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <header class="header">
+    <div class="logo">
+      <div class="logo-icon"><svg width="32" height="32" viewBox="0 0 680 360" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="lc"><circle cx="340" cy="168" r="132"/></clipPath></defs><circle cx="340" cy="168" r="132" fill="#111827"/><path d="M220 296 Q230 262 260 252 Q290 244 320 242 L340 240 L360 242 Q390 244 420 252 Q450 262 460 296Z" fill="#7c3aed" clip-path="url(#lc)"/><path d="M318 224 Q316 238 318 248 Q329 252 340 252 Q351 252 362 248 Q364 238 362 224 Q351 230 340 230 Q329 230 318 224Z" fill="#d4956e"/><path d="M268 148 C262 148 255 152 252 160 C249 168 250 178 254 185 C258 192 265 196 270 194 C267 186 266 176 267 166 C268 158 270 152 273 148Z" fill="#d4956e"/><path d="M412 148 C418 148 425 152 428 160 C431 168 430 178 426 185 C422 192 415 196 410 194 C413 186 414 176 413 166 C412 158 410 152 407 148Z" fill="#d4956e"/><path d="M340 72 C310 72 284 82 272 100 C260 118 258 138 260 155 C262 172 264 188 268 200 C274 216 282 226 294 232 C306 238 322 234 340 234 C358 234 374 238 386 232 C398 226 406 216 412 200 C416 188 418 172 420 155 C422 138 420 118 408 100 C396 82 370 72 340 72Z" fill="#d4956e"/><path d="M268 108 C264 90 266 72 272 60 C282 42 306 34 340 32 C374 34 398 42 408 60 C414 72 416 90 412 108 C406 88 392 76 370 70 C354 66 348 68 340 68 C332 68 326 66 310 70 C288 76 274 88 268 108Z" fill="#1c0f07"/><path d="M208 80 L208 46 L242 46" stroke="#4ecdc4" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M472 80 L472 46 L438 46" stroke="#4ecdc4" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M208 258 L208 292 L242 292" stroke="#4ecdc4" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M472 258 L472 292 L438 292" stroke="#4ecdc4" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="208" y="164" width="264" height="8" rx="4" fill="#4dff91" opacity="0.9"/></svg></div>
+      <div class="logo-text">Mar<span style="color:#f72585">IA</span> Feels</div>
+    </div>
+    <div class="status-pill" id="statusPill">
+      <div class="status-dot"></div>
+      <span id="statusText">Cargando...</span>
+    </div>
+  </header>
+
+  <!-- Camera -->
+  <div class="camera-wrap" id="cameraWrap">
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="overlay"></canvas>
+    <div class="scanlines"></div>
+    <div class="corner tl"></div>
+    <div class="corner tr"></div>
+    <div class="corner bl"></div>
+    <div class="corner br"></div>
+
+    <!-- Loading -->
+    <div class="loading-overlay" id="loadingOverlay">
+      <div class="spinner"></div>
+      <div class="loading-text">
+        <strong>Iniciando MarIA Feels</strong>
+        Cargando modelos de IA…
+      </div>
+    </div>
+
+    <!-- Dominant emotion badge -->
+    <div class="emotion-badge hidden" id="emotionBadge">
+      <span class="emotion-emoji" id="badgeEmoji">😐</span>
+      <span class="emotion-label" id="badgeLabel">—</span>
+      <span class="emotion-pct" id="badgePct">0%</span>
+    </div>
+  </div>
+
+  <!-- Bottom panel -->
+  <div class="bottom-panel">
+    <div class="section-label">Análisis de emociones</div>
+    <div class="emotion-bars" id="emotionBars">
+      <!-- generadas por JS -->
+    </div>
+    <div class="no-face-msg" id="noFaceMsg">
+      👤 Acerca tu rostro a la cámara
+    </div>
+    <div class="cam-toggle-wrap">
+      <button class="cam-btn" id="camToggleBtn" onclick="toggleCamera()">
+        🔄 Cambiar cámara
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<!-- face-api.js desde CDN -->
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+<script>
+// ─── Config ───
+const EMOTIONS = [
+  { key: 'happy',     label: 'Feliz',      emoji: '😄', color: '#f9c74f' },
+  { key: 'sad',       label: 'Triste',     emoji: '😢', color: '#4895ef' },
+  { key: 'angry',     label: 'Enojado',    emoji: '😠', color: '#f72585' },
+  { key: 'fearful',   label: 'Asustado',   emoji: '😨', color: '#9b5de5' },
+  { key: 'disgusted', label: 'Disgustado', emoji: '🤢', color: '#4cc9f0' },
+  { key: 'surprised', label: 'Sorprendido',emoji: '😲', color: '#f77f00' },
+  { key: 'neutral',   label: 'Neutral',    emoji: '😐', color: '#90a0b7' },
+];
+
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
+
+let currentFacingMode = 'user'; // user = frontal, environment = trasera
+let stream = null;
+let detectionLoop = null;
+
+// ─── Construir barras ───
+const barsContainer = document.getElementById('emotionBars');
+EMOTIONS.forEach(e => {
+  const row = document.createElement('div');
+  row.className = 'bar-row';
+  row.innerHTML = `
+    <div class="bar-header">
+      <div class="bar-name">
+        <span>${e.emoji}</span>
+        <span>${e.label}</span>
+      </div>
+      <span class="bar-pct" id="pct-${e.key}">0%</span>
+    </div>
+    <div class="bar-track">
+      <div class="bar-fill" id="bar-${e.key}" style="background:${e.color}"></div>
+    </div>
+  `;
+  barsContainer.appendChild(row);
+});
+
+// ─── Cargar modelos ───
+async function loadModels() {
+  setStatus('Cargando modelos…', false);
+  try {
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+      faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL),
+    ]);
+    setStatus('Iniciando cámara…', false);
+    await startCamera();
+  } catch (err) {
+    console.error('Error cargando modelos:', err);
+    updateLoadingText('❌ Error al cargar los modelos. Verifica tu conexión.', false);
+  }
+}
+
+// ─── Cámara ───
+async function startCamera() {
+  try {
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+    }
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: currentFacingMode,
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false
+    });
+    const video = document.getElementById('video');
+    video.srcObject = stream;
+    await new Promise(r => video.onloadedmetadata = r);
+    video.play();
+
+    // Ajustar canvas al video
+    resizeCanvas();
+
+    // Ocultar loading
+    hideLoading();
+    setStatus('En vivo', true);
+
+    // Iniciar detección
+    clearInterval(detectionLoop);
+    detectionLoop = setInterval(detectFace, 120);
+
+  } catch (err) {
+    console.error('Error cámara:', err);
+    updateLoadingText('📷 Sin acceso a la cámara.\nPermite el acceso y recarga la página.', false);
+  }
+}
+
+function resizeCanvas() {
+  const video   = document.getElementById('video');
+  const canvas  = document.getElementById('overlay');
+  const wrap    = document.getElementById('cameraWrap');
+  canvas.width  = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+}
+
+async function toggleCamera() {
+  currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+  document.getElementById('video').style.transform =
+    currentFacingMode === 'user' ? 'scaleX(-1)' : 'scaleX(1)';
+  await startCamera();
+}
+
+// ─── Detección ───
+async function detectFace() {
+  const video  = document.getElementById('video');
+  const canvas = document.getElementById('overlay');
+  const ctx    = canvas.getContext('2d');
+
+  if (video.readyState < 2) return;
+
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.45 });
+  const detections = await faceapi
+    .detectAllFaces(video, options)
+    .withFaceExpressions();
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const noFaceMsg  = document.getElementById('noFaceMsg');
+  const emotionBadge = document.getElementById('emotionBadge');
+
+  if (!detections || detections.length === 0) {
+    noFaceMsg.style.display = 'block';
+    emotionBadge.classList.add('hidden');
+    resetBars();
+    return;
+  }
+
+  noFaceMsg.style.display = 'none';
+  emotionBadge.classList.remove('hidden');
+
+  // Escalar detecciones al tamaño del canvas
+  const dims = { width: canvas.width, height: canvas.height };
+  const resized = faceapi.resizeResults(detections, dims);
+
+  // Dibujar un marco por cada rostro
+  resized.forEach(det => {
+    const box = det.detection.box;
+    const grd = ctx.createLinearGradient(box.x, box.y, box.x + box.width, box.y + box.height);
+    grd.addColorStop(0, '#7c6af7');
+    grd.addColorStop(1, '#4ecdc4');
+    ctx.strokeStyle = grd;
+    ctx.lineWidth   = 2.5;
+    ctx.strokeRect(box.x, box.y, box.width, box.height);
+
+    // Puntos en esquinas
+    const r = 6;
+    [[box.x, box.y], [box.x + box.width, box.y],
+     [box.x, box.y + box.height], [box.x + box.width, box.y + box.height]].forEach(([cx, cy]) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#7c6af7';
+      ctx.fill();
+    });
+  });
+
+  // Promediar expresiones de todos los rostros detectados
+  const avgExpressions = {};
+  EMOTIONS.forEach(e => { avgExpressions[e.key] = 0; });
+  detections.forEach(det => {
+    EMOTIONS.forEach(e => {
+      avgExpressions[e.key] += det.expressions[e.key] || 0;
+    });
+  });
+  EMOTIONS.forEach(e => { avgExpressions[e.key] /= detections.length; });
+
+  updateUI(avgExpressions);
+}
+
+// ─── UI updates ───
+function updateUI(expressions) {
+  // Encontrar dominante
+  let dominant = EMOTIONS[0];
+  let maxVal   = 0;
+  EMOTIONS.forEach(e => {
+    if (expressions[e.key] > maxVal) {
+      maxVal    = expressions[e.key];
+      dominant  = e;
+    }
+  });
+
+  // Badge
+  document.getElementById('badgeEmoji').textContent = dominant.emoji;
+  document.getElementById('badgeLabel').textContent  = dominant.label;
+  document.getElementById('badgePct').textContent    = pct(maxVal);
+
+  // Barras
+  EMOTIONS.forEach(e => {
+    const v = expressions[e.key] || 0;
+    document.getElementById(`bar-${e.key}`).style.width = (v * 100).toFixed(1) + '%';
+    document.getElementById(`pct-${e.key}`).textContent  = pct(v);
+  });
+}
+
+function resetBars() {
+  EMOTIONS.forEach(e => {
+    document.getElementById(`bar-${e.key}`).style.width = '0%';
+    document.getElementById(`pct-${e.key}`).textContent  = '0%';
+  });
+}
+
+function pct(v) { return (v * 100).toFixed(0) + '%'; }
+
+// ─── Status ───
+function setStatus(text, active) {
+  const pill = document.getElementById('statusPill');
+  const txt  = document.getElementById('statusText');
+  txt.textContent = text;
+  pill.classList.toggle('active', active);
+}
+
+function hideLoading() {
+  document.getElementById('loadingOverlay').classList.add('hidden');
+}
+
+function updateLoadingText(msg, showSpinner) {
+  const ov = document.getElementById('loadingOverlay');
+  ov.querySelector('.spinner').style.display = showSpinner ? 'block' : 'none';
+  ov.querySelector('.loading-text').innerHTML = msg.replace('\n', '<br>');
+}
+
+// ─── Resize ───
+window.addEventListener('resize', resizeCanvas);
+
+// ─── Init ───
+window.addEventListener('DOMContentLoaded', loadModels);
+
+// ─── Service Worker (PWA offline) ───
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
